@@ -6,8 +6,9 @@ import { AnimatePresence, motion } from "motion/react";
 import { CalendarOff, Check, Copy, Coffee, Plus, Trash2, X, Clock3 } from "lucide-react";
 import { api, ApiClientError } from "@/lib/client-api";
 import { WEEKDAYS, formatDateLong, hhmmToMinutes, minutesToHHMM } from "@/lib/time";
-import { Btn, Card, ColorPicker, Label, PInput, PageHeader, Switch } from "@/components/panel/kit";
+import { Btn, Card, ColorPicker, Label, PageHeader, Switch } from "@/components/panel/kit";
 import { TsAlert } from "@/components/auth/fields";
+import { BlockForm } from "../agenda/block-form";
 
 type Interval = { weekday: number; startMin: number; endMin: number };
 type Block = { id: string; date: string; startMin: number; endDate: string; endMin: number; reason: string | null };
@@ -17,7 +18,7 @@ type Member = { id: string; name: string; role: string; isProvider: boolean; col
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
 const DEFAULT_DAY: [number, number][] = [[9 * 60, 12 * 60], [13 * 60, 19 * 60]];
 
-export function HoursClient({ members, meId }: { members: Member[]; meId: string }) {
+export function HoursClient({ members, meId, ...ctx }: { members: Member[]; meId: string } & BlockContext) {
   const [selected, setSelected] = useState(members.find((m) => m.id === meId)?.id ?? members[0]?.id);
   const member = members.find((m) => m.id === selected);
 
@@ -44,7 +45,7 @@ export function HoursClient({ members, meId }: { members: Member[]; meId: string
         {member && (
           <motion.div key={member.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }} className="space-y-5">
             <WeekEditor member={member} />
-            <Blocks member={member} />
+            <Blocks member={member} {...ctx} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -181,44 +182,22 @@ function TimeInput({ value, onChange }: { value: number; onChange: (v: number) =
   );
 }
 
-function Blocks({ member }: { member: Member }) {
-  const router = useRouter();
-  const today = new Date().toISOString().slice(0, 10);
-  const [open, setOpen] = useState(false);
-  const [date, setDate] = useState(today);
-  const [endDate, setEndDate] = useState(today);
-  const [allDay, setAllDay] = useState(true);
-  const [start, setStart] = useState(12 * 60);
-  const [end, setEnd] = useState(13 * 60);
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+type BlockContext = { today: string; nowMin: number; companyName: string; bookingPath: string | null };
 
-  async function add() {
+function Blocks({ member, ...ctx }: { member: Member } & BlockContext) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+
+  async function remove(id: string) {
+    if (!window.confirm("Liberar esse horário?")) return;
     setError("");
-    setLoading(true);
     try {
-      await api("/api/agenda/blocks", {
-        providerId: member.id,
-        date,
-        endDate: allDay ? endDate : date,
-        startMin: allDay ? 0 : start,
-        endMin: allDay ? 24 * 60 - 1 : end,
-        reason,
-      });
-      setOpen(false);
-      setReason("");
+      await api(`/api/agenda/blocks/${id}`, undefined, "DELETE");
       router.refresh();
     } catch (err) {
       setError((err as ApiClientError).message);
-    } finally {
-      setLoading(false);
     }
-  }
-
-  async function remove(id: string) {
-    await api(`/api/agenda/blocks/${id}`, undefined, "DELETE").catch(() => {});
-    router.refresh();
   }
 
   return (
@@ -228,44 +207,20 @@ function Blocks({ member }: { member: Member }) {
           <h2 className="font-semibold text-zinc-900">Folgas e bloqueios</h2>
           <p className="text-sm text-zinc-500">Férias, médico, curso… nesses horários a agenda não deixa marcar.</p>
         </div>
-        {!open && <Btn variant="secondary" onClick={() => setOpen(true)}><CalendarOff size={15} /> Bloquear horário</Btn>}
+        {!open && member.isProvider && <Btn variant="secondary" onClick={() => setOpen(true)}><CalendarOff size={15} /> Bloquear horário</Btn>}
       </div>
 
       <AnimatePresence>
         {open && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-            <div className="mt-5 grid gap-4 rounded-2xl bg-zinc-50 p-4 sm:grid-cols-2">
-              <label className="flex items-center gap-3 text-sm font-medium text-zinc-800 sm:col-span-2">
-                <Switch checked={allDay} onChange={setAllDay} /> Dia inteiro
-              </label>
-              <label>
-                <Label>{allDay ? "De" : "Dia"}</Label>
-                <PInput type="date" value={date} min={today} onChange={(e) => { setDate(e.target.value); if (e.target.value > endDate) setEndDate(e.target.value); }} />
-              </label>
-              {allDay ? (
-                <label>
-                  <Label>Até</Label>
-                  <PInput type="date" value={endDate} min={date} onChange={(e) => setEndDate(e.target.value)} />
-                </label>
-              ) : (
-                <div className="flex items-end gap-2">
-                  <label><Label>Das</Label><TimeInput value={start} onChange={setStart} /></label>
-                  <label><Label>Até</Label><TimeInput value={end} onChange={setEnd} /></label>
-                </div>
-              )}
-              <label className="sm:col-span-2">
-                <Label hint="opcional">Motivo</Label>
-                <PInput value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex.: Férias, dentista…" maxLength={120} />
-              </label>
-              {error && <div className="sm:col-span-2"><TsAlert tone="danger">{error}</TsAlert></div>}
-              <div className="flex gap-2 sm:col-span-2">
-                <Btn onClick={add} loading={loading}>Bloquear</Btn>
-                <Btn variant="ghost" onClick={() => setOpen(false)}>Cancelar</Btn>
-              </div>
+            <div className="mt-5 rounded-2xl bg-zinc-50 p-4">
+              <BlockForm providers={[member]} {...ctx} onSaved={() => router.refresh()} onClose={() => setOpen(false)} />
             </div>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {error && <div className="mt-4"><TsAlert tone="danger">{error}</TsAlert></div>}
 
       <ul className="mt-4 space-y-2">
         {member.blocks.length === 0 && !open && <li className="text-sm text-zinc-400">Nenhum bloqueio programado.</li>}

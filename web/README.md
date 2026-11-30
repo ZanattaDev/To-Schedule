@@ -22,6 +22,7 @@ npm run dev
 - Equipe: dono aprova/recusa pedidos, define perfil (Dono, Recepção, Profissional) e permissões por módulo.
 - Painel responsivo (PC e celular) com a marca da empresa.
 - **Agenda** (`/painel/agenda`): visão de dia (uma coluna por profissional) e de semana, horário livre calculado pelo expediente, bloqueios e atendimentos; clicar num espaço vazio já abre o agendamento naquela hora; status (confirmar, concluir, faltou, cancelar), remarcar e lembrete por WhatsApp.
+- **Cancelar e bloquear (barbeiro no celular)**: botão **Bloquear** na Agenda e no Início (algumas horas, resto do dia, dia inteiro ou férias); tocar num horário vazio também permite só bloquear; tocar num bloqueio libera. Se já houver cliente marcado, o sistema pergunta se cancela ou mantém e monta a mensagem de WhatsApp para cada um. Cancelamento com motivo e aviso pelo WhatsApp; horário com pagamento precisa de estorno antes. Cancelados ficam escondidos na grade (dá para mostrar).
 - **Serviços** (`/painel/servicos`): duração, preço, cor e quem faz.
 - **Horários da equipe** (`/painel/horarios`): expediente semanal com pausas, quem atende, folgas/bloqueios.
 

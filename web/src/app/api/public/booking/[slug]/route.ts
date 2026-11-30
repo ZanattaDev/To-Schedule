@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { apiRoute, ApiError, json, limit, limitByIp, readBody } from "@/lib/api";
-import { FREEING } from "@/lib/agenda";
+import { assertNotBlocked, blocksOver, FREEING } from "@/lib/agenda";
 import { bookableCompany, bookingWindow, hashToken, newToken, publicSlots } from "@/lib/booking";
 import { db } from "@/lib/db";
 import { onlyDigits } from "@/lib/documents";
@@ -147,6 +147,7 @@ export const POST = apiRoute(async (req, { params }) => {
       where: { providerId: chosen.id, id: { not: created.id }, status: { notIn: FREEING }, startAt: { lt: endAt }, endAt: { gt: startAt } },
     });
     if (clash > 0) throw new ApiError(409, "Esse horário acabou de ser ocupado. Escolha outro.", { conflict: true });
+    assertNotBlocked(await tx.timeBlock.count({ where: blocksOver(chosen.id, startAt, endAt) }));
   });
   return json({ ok: true, token }, 201);
 });

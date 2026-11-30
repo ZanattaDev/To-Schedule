@@ -79,6 +79,17 @@ export async function busyIntervals(providerId: string, date: DateStr, tz: strin
 
 const overlaps = (a: Interval, b: Interval) => a[0] < b[1] && b[0] < a[1];
 
+/** Bloqueios do profissional que encostam no período. */
+export const blocksOver = (providerId: string, startAt: Date, endAt: Date) => ({ membershipId: providerId, startAt: { lt: endAt }, endAt: { gt: startAt } });
+
+/**
+ * Rechecagem dentro da transação (com a contagem de `blocksOver`): se alguém bloqueou
+ * o horário enquanto o pedido era processado, não marca.
+ */
+export function assertNotBlocked(count: number) {
+  if (count > 0) throw new ApiError(409, "Esse horário está bloqueado. Escolha outro.", { conflict: true });
+}
+
 /** Horários livres de `duration` minutos, de 15 em 15. */
 export async function freeSlots(providerId: string, date: DateStr, duration: number, tz: string, ignoreId?: string) {
   const [work, busy] = await Promise.all([workingIntervals(providerId, date), busyIntervals(providerId, date, tz, ignoreId)]);

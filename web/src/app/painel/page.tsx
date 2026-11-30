@@ -134,6 +134,7 @@ export default async function PanelHome() {
         </div>
         <div className="flex flex-wrap gap-2">
           {can.agenda && <QuickLink href="/painel/agenda" icon={CalendarPlus} primary>Agendar</QuickLink>}
+          {can.agenda && (can.all || membership.isProvider) && <QuickLink href="/painel/agenda?bloquear=1" icon={Lock}>Bloquear horário</QuickLink>}
           {can.clients && <QuickLink href="/painel/clientes" icon={UserPlus}>Clientes</QuickLink>}
           {can.charge && <QuickLink href="/painel/financeiro?aba=caixa" icon={ShoppingBag}>Caixa</QuickLink>}
         </div>

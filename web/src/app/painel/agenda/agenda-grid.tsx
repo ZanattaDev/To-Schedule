@@ -5,7 +5,7 @@ import { motion } from "motion/react";
 import { Ban, CheckCircle2, CircleAlert, CircleCheck, Lock } from "lucide-react";
 import { WEEKDAYS_SHORT, minutesToHHMM, weekdayOf } from "@/lib/time";
 import { readableOn } from "@/lib/colors";
-import { blockRange, initials, type AgendaData, type Appointment } from "./types";
+import { blockRange, initials, type AgendaData, type Appointment, type Block } from "./types";
 
 // 30 min = 48px: altura suficiente para o serviço e o cliente aparecerem sempre
 const HOUR_PX = 96;
@@ -56,6 +56,7 @@ export function AgendaGrid({
   onPick,
   onOpen,
   onDayClick,
+  onBlockClick,
   focusService,
 }: {
   data: AgendaData;
@@ -65,6 +66,7 @@ export function AgendaGrid({
   onPick: (p: SlotPick) => void;
   onOpen: (a: Appointment) => void;
   onDayClick?: (date: string) => void;
+  onBlockClick: (b: Block) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const providers = useMemo(() => new Map(data.providers.map((p) => [p.id, p])), [data.providers]);
@@ -165,7 +167,7 @@ export function AgendaGrid({
           const appts: Placed[] = week
             ? dayAppts.map((a) => ({ ...a, lane: c.providerIds.indexOf(a.providerId), lanes: c.providerIds.length }))
             : placeInLanes(dayAppts);
-          const blocks = data.blocks.filter((b) => c.providerIds.includes(b.providerId)).map((b) => ({ b, r: blockRange(b, c.date) })).filter((x) => x.r);
+          const blocks = data.blocks.filter((b) => c.providerIds.includes(b.providerId)).map((b) => ({ b, r: blockRange(b, c.date) })).filter((x) => x.r && x.r[1] > from && x.r[0] < to);
           const showNow = c.date === data.today && nowMin >= from && nowMin <= to;
 
           return (
@@ -174,12 +176,12 @@ export function AgendaGrid({
               className="ag-col"
               style={{ height }}
               onMouseMove={(e) => {
-                if ((e.target as HTMLElement).closest(".ag-card")) return setGhost(null);
+                if ((e.target as HTMLElement).closest(".ag-card, .ag-block")) return setGhost(null);
                 setGhost({ col: c.key, min: minuteAt(e) });
               }}
               onMouseLeave={() => setGhost(null)}
               onClick={(e) => {
-                if ((e.target as HTMLElement).closest(".ag-card")) return;
+                if ((e.target as HTMLElement).closest(".ag-card, .ag-block")) return;
                 onPick({ date: c.date, startMin: minuteAt(e), providerId: c.providerIds.length === 1 ? c.providerIds[0] : undefined });
               }}
             >
@@ -188,9 +190,17 @@ export function AgendaGrid({
               ))}
               <div className="lines" />
               {blocks.map(({ b, r }) => (
-                <div key={b.id} className="ag-block" style={{ top: (r![0] - from) * PX + 1, height: Math.max(18, (Math.min(r![1], to) - Math.max(r![0], from)) * PX - 2) }}>
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => onBlockClick(b)}
+                  className="ag-block"
+                  title="Bloqueado: toque para liberar"
+                  style={{ top: (Math.max(r![0], from) - from) * PX + 1, height: Math.max(18, (Math.min(r![1], to) - Math.max(r![0], from)) * PX - 2) }}
+                >
                   <Lock size={11} className="mt-px shrink-0" /> {b.reason || "Bloqueado"}
-                </div>
+                  {week && ` · ${providers.get(b.providerId)?.name.split(" ")[0] ?? ""}`}
+                </button>
               ))}
               {ghost?.col === c.key && (
                 <div className="ag-ghost" style={{ top: (ghost.min - from) * PX, height: 30 * PX }}>

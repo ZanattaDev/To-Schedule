@@ -3,21 +3,23 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { CalendarDays, ChevronLeft, ChevronRight, Clock4, Plus, Sparkles, TrendingUp, UserCheck, Users, Wallet } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Clock4, Lock, Plus, Sparkles, TrendingUp, UserCheck, Users, Wallet } from "lucide-react";
 import { apiGet } from "@/lib/client-api";
 import { readableOn } from "@/lib/colors";
 import { addDays, formatDateLong, formatMoney, startOfWeek } from "@/lib/time";
-import { Btn, Card, Empty } from "@/components/panel/kit";
+import { Btn, Card, Drawer, Empty } from "@/components/panel/kit";
 import { AgendaGrid, weekColumns, type Column, type SlotPick } from "./agenda-grid";
 import { NewAppointment } from "./new-appointment";
 import { AppointmentDetails } from "./appointment-details";
+import { BlockForm, type BlockStart } from "./block-form";
+import { BlockDetails } from "./block-details";
 import { initials, type AgendaData, type Appointment } from "./types";
 
 type View = "day" | "week";
 
 type PresetClient = { id: string; name: string; phone: string | null } | null;
 
-export function AgendaClient({ initialDate, presetClient }: { initialDate: string; presetClient: PresetClient }) {
+export function AgendaClient({ initialDate, presetClient, startBlocking }: { initialDate: string; presetClient: PresetClient; startBlocking: boolean }) {
   const [date, setDate] = useState(initialDate);
   const [view, setView] = useState<View>("day");
   const [data, setData] = useState<AgendaData | null>(null);
@@ -31,6 +33,9 @@ export function AgendaClient({ initialDate, presetClient }: { initialDate: strin
   const [toast, setToast] = useState<string | null>(null);
   const [dir, setDir] = useState(0);
   const [focusService, setFocusService] = useState<string | null>(null);
+  const [blocking, setBlocking] = useState<BlockStart | null>(startBlocking ? {} : null);
+  const [blockId, setBlockId] = useState<string | null>(null);
+  const [showCanceled, setShowCanceled] = useState(false);
 
   const rangeStart = view === "week" ? startOfWeek(date) : date;
 
@@ -50,10 +55,10 @@ export function AgendaClient({ initialDate, presetClient }: { initialDate: strin
     load();
   }, [load]);
 
-  // Tira o ?cliente= da barra para um F5 não reabrir a gaveta
+  // Tira o ?cliente= / ?bloquear= da barra para um F5 não reabrir a gaveta
   useEffect(() => {
-    if (presetClient) window.history.replaceState(null, "", "/painel/agenda");
-  }, [presetClient]);
+    if (presetClient || startBlocking) window.history.replaceState(null, "", "/painel/agenda");
+  }, [presetClient, startBlocking]);
 
   // Atualiza sozinho a cada 60s (outra pessoa da recepção pode ter marcado)
   useEffect(() => {
@@ -98,10 +103,19 @@ export function AgendaClient({ initialDate, presetClient }: { initialDate: strin
   const title = view === "week" ? `Semana de ${formatDateLong(rangeStart).split(",")[1]?.trim()}` : formatDateLong(date);
   const isToday = data && date === data.today;
 
+  const openBlock = data?.blocks.find((b) => b.id === blockId) ?? null;
+  const canceledCount = data?.appointments.filter((a) => a.status === "CANCELED" && visibleProviders.some((p) => p.id === a.providerId)).length ?? 0;
+  // cancelados ficam escondidos para o horário aparecer livre
+  const gridData = useMemo(
+    () => (data && !showCanceled ? { ...data, appointments: data.appointments.filter((a) => a.status !== "CANCELED") } : data),
+    [data, showCanceled],
+  );
+
   function afterChange(msg: string) {
     setToast(msg);
     setCreating(false);
     setOpenId(null);
+    setBlockId(null);
     load();
   }
 
@@ -145,7 +159,10 @@ export function AgendaClient({ initialDate, presetClient }: { initialDate: strin
           ))}
         </div>
 
-        <Btn onClick={() => { setPick(null); setClient(null); setCreating(true); }} disabled={!data} className="max-sm:ml-auto"><Plus size={16} /> Agendar</Btn>
+        <div className="flex gap-2 max-sm:ml-auto">
+          <Btn variant="secondary" onClick={() => setBlocking({ date: view === "day" ? date : undefined })} disabled={!data?.providers.length}><Lock size={15} /> Bloquear</Btn>
+          <Btn onClick={() => { setPick(null); setClient(null); setCreating(true); }} disabled={!data}><Plus size={16} /> Agendar</Btn>
+        </div>
       </div>
 
       {/* Indicadores */}
@@ -206,6 +223,12 @@ export function AgendaClient({ initialDate, presetClient }: { initialDate: strin
         </div>
       )}
 
+      {canceledCount > 0 && (
+        <button type="button" onClick={() => setShowCanceled((v) => !v)} className="text-xs font-semibold text-zinc-500 hover:text-zinc-900">
+          {showCanceled ? "Esconder cancelados" : `Mostrar cancelados (${canceledCount})`}
+        </button>
+      )}
+
       {/* Grade */}
       {error ? (
         <Card className="p-6 text-sm text-red-600">{error}</Card>
@@ -215,15 +238,16 @@ export function AgendaClient({ initialDate, presetClient }: { initialDate: strin
         <Empty icon={<Users size={24} />} title="Ninguém atendendo ainda" text="Defina quem atende e o expediente de cada um para a agenda aparecer." action={<Link href="/painel/horarios"><Btn>Configurar horários</Btn></Link>} />
       ) : data && data.services.length === 0 ? (
         <Empty icon={<Sparkles size={24} />} title="Cadastre seus serviços" text="Com os serviços (duração e preço), a agenda calcula os horários livres sozinha." action={<Link href="/painel/servicos"><Btn>Cadastrar serviços</Btn></Link>} />
-      ) : data ? (
+      ) : data && gridData ? (
         <motion.div key={`${view}-${rangeStart}`} initial={{ opacity: 0, x: dir * 30 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}>
           <AgendaGrid
-            data={data}
+            data={gridData}
             columns={columns}
             week={view === "week"}
             onPick={(p) => { setPick(p); setCreating(true); }}
             onOpen={(a: Appointment) => setOpenId(a.id)}
             onDayClick={(d) => { setDate(d); setView("day"); }}
+            onBlockClick={(b) => setBlockId(b.id)}
             focusService={focusService}
           />
         </motion.div>
@@ -231,8 +255,23 @@ export function AgendaClient({ initialDate, presetClient }: { initialDate: strin
 
       {data && (
         <>
-          <NewAppointment open={creating} pick={pick} data={data} presetClient={client} onClose={() => { setCreating(false); setClient(null); }} onCreated={(m) => { setClient(null); afterChange(m); }} />
+          <NewAppointment open={creating} pick={pick} data={data} presetClient={client} onClose={() => { setCreating(false); setClient(null); }} onCreated={(m) => { setClient(null); afterChange(m); }} onBlock={(start) => { setCreating(false); setClient(null); setBlocking(start); }} />
           <AppointmentDetails appt={openAppt} data={data} onClose={() => setOpenId(null)} onChanged={afterChange} />
+          <BlockDetails block={openBlock} data={data} onClose={() => setBlockId(null)} onChanged={afterChange} />
+          <Drawer open={blocking !== null && data.providers.length > 0} onClose={() => setBlocking(null)} title="Bloquear horário" subtitle="Nesse período ninguém consegue marcar.">
+            {blocking && (
+              <BlockForm
+                providers={data.providers}
+                today={data.today}
+                nowMin={data.nowMin}
+                initial={{ providerId: data.me.id, ...Object.fromEntries(Object.entries(blocking).filter(([, v]) => v !== undefined)) }}
+                companyName={data.companyName}
+                bookingPath={data.bookingPath}
+                onSaved={load}
+                onClose={(msg) => { setBlocking(null); if (msg) setToast(msg); }}
+              />
+            )}
+          </Drawer>
         </>
       )}
 
