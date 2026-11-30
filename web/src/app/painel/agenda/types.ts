@@ -23,6 +23,8 @@ export type ServiceOpt = { id: string; name: string; durationMin: number; priceC
 
 export type AgendaData = {
   timezone: string;
+  companyName: string;
+  bookingPath: string | null;
   today: string;
   nowMin: number;
   dates: string[];

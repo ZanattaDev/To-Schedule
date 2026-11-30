@@ -2,6 +2,7 @@ import { apiRoute, ApiError, json, requireApiMembership } from "@/lib/api";
 import { agendaScope } from "@/lib/agenda";
 import { canCharge } from "@/lib/finance";
 import { db } from "@/lib/db";
+import { isPro } from "@/lib/plan";
 import { addDays, isDateStr, toLocal, weekdayOf, zonedToUtc } from "@/lib/time";
 
 /** Tudo que a tela da agenda precisa para um dia ou uma semana. */
@@ -49,6 +50,8 @@ export const GET = apiRoute(async (req) => {
   const local = (d: Date) => toLocal(d, tz);
   return json({
     timezone: tz,
+    companyName: company.displayName,
+    bookingPath: company.bookingEnabled && company.slug && isPro(company) ? `/agendar/${company.slug}` : null,
     today: local(new Date()).date,
     nowMin: local(new Date()).minutes,
     dates,

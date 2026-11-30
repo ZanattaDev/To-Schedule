@@ -1,12 +1,14 @@
 import { z } from "zod";
 import { apiRoute, ApiError, json, readBody, requireApiMembership } from "@/lib/api";
-import { agendaScope, assertCanTouchProvider, assertSlotAvailable, FREEING, getProvider, STATUSES } from "@/lib/agenda";
+import { agendaScope, assertCanTouchProvider, assertNotBlocked, assertSlotAvailable, blocksOver, FREEING, getProvider, STATUSES } from "@/lib/agenda";
+import { cancelNote } from "@/lib/agenda-shared";
 import { db } from "@/lib/db";
 import { isDateStr, toLocal, zonedToUtc } from "@/lib/time";
 
 const schema = z.object({
   status: z.enum(STATUSES).optional(),
   notes: z.string().trim().max(500).optional(),
+  cancelReason: z.string().trim().max(120).optional(),
   // remarcar
   date: z.string().refine(isDateStr, "Data inválida").optional(),
   startMin: z.number().int().min(0).max(24 * 60 - 5).optional(),
@@ -20,7 +22,7 @@ export const PATCH = apiRoute(async (req, { params }) => {
   const { all } = agendaScope(membership);
   const body = await readBody(req, schema);
 
-  const appt = await db.appointment.findFirst({ where: { id, companyId: company.id }, include: { service: true } });
+  const appt = await db.appointment.findFirst({ where: { id, companyId: company.id }, include: { service: true, payments: { where: { voidedAt: null }, select: { id: true } } } });
   if (!appt) throw new ApiError(404, "Agendamento não encontrado");
   assertCanTouchProvider(membership, appt.providerId);
 
@@ -29,6 +31,11 @@ export const PATCH = apiRoute(async (req, { params }) => {
   // saiu de "concluído": devolve o uso da assinatura / a sessão do pacote
   if (appt.coverKind && body.status && body.status !== "DONE") Object.assign(data, { coverKind: null, coverId: null, discountCents: 0 });
   if (body.notes !== undefined) data.notes = body.notes || null;
+  if (body.status === "CANCELED" && appt.status !== "CANCELED") {
+    // cancelar com dinheiro recebido deixaria o caixa errado
+    if (appt.payments.length) throw new ApiError(409, "Esse atendimento já tem pagamento. Estorne no Financeiro antes de cancelar.");
+    data.notes = cancelNote(body.notes ?? appt.notes, body.cancelReason);
+  }
 
   const reschedule = body.date !== undefined || body.startMin !== undefined || body.providerId !== undefined;
   if (reschedule) {
@@ -58,8 +65,12 @@ export const PATCH = apiRoute(async (req, { params }) => {
       where: { providerId: appt.providerId, id: { not: appt.id }, status: { notIn: FREEING }, startAt: { lt: appt.endAt }, endAt: { gt: appt.startAt } },
     });
     if (clash) throw new ApiError(409, "Esse horário já foi ocupado por outro cliente");
+    assertNotBlocked(await db.timeBlock.count({ where: blocksOver(appt.providerId, appt.startAt, appt.endAt) }));
   }
 
-  await db.appointment.update({ where: { id: appt.id }, data });
+  await db.$transaction(async (tx) => {
+    await tx.appointment.update({ where: { id: appt.id }, data });
+    if (reschedule) assertNotBlocked(await tx.timeBlock.count({ where: blocksOver(data.providerId!, data.startAt!, data.endAt!) }));
+  });
   return json({ ok: true });
 });

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CalendarClock, Check, Clock, Moon, Phone, Search, Sun, Sunrise, UserPlus, X } from "lucide-react";
+import { CalendarClock, Check, Clock, Lock, Moon, Phone, Search, Sun, Sunrise, UserPlus, X } from "lucide-react";
 import { api, apiGet, ApiClientError } from "@/lib/client-api";
 import { formatPhone } from "@/lib/documents";
 import { addDays, formatDateLong, formatMoney, hhmmToMinutes, minutesToHHMM } from "@/lib/time";
@@ -10,26 +10,28 @@ import { Btn, Drawer, Label, PInput, Switch } from "@/components/panel/kit";
 import { TsAlert } from "@/components/auth/fields";
 import { initials, type AgendaData } from "./types";
 import type { SlotPick } from "./agenda-grid";
+import type { BlockStart } from "./block-form";
 
 type ClientOpt = { id: string; name: string; phone: string | null; visits?: number };
 type Avail = { providers: { providerId: string; name: string; color: string; slots: number[] }[] };
 
-export function NewAppointment({ open, pick, data, presetClient, onClose, onCreated }: {
+export function NewAppointment({ open, pick, data, presetClient, onClose, onCreated, onBlock }: {
   open: boolean;
   pick: SlotPick | null;
   data: AgendaData;
   presetClient?: ClientOpt | null;
   onClose: () => void;
   onCreated: (msg: string) => void;
+  onBlock: (start: BlockStart) => void;
 }) {
   return (
     <Drawer open={open} onClose={onClose} title="Novo agendamento" subtitle="Cliente, serviço e horário. Pronto.">
-      {open && <Form key={`${pick?.date}-${pick?.startMin}-${pick?.providerId}-${presetClient?.id}`} pick={pick} data={data} presetClient={presetClient ?? null} onClose={onClose} onCreated={onCreated} />}
+      {open && <Form key={`${pick?.date}-${pick?.startMin}-${pick?.providerId}-${presetClient?.id}`} pick={pick} data={data} presetClient={presetClient ?? null} onClose={onClose} onCreated={onCreated} onBlock={onBlock} />}
     </Drawer>
   );
 }
 
-function Form({ pick, data, presetClient, onClose, onCreated }: { pick: SlotPick | null; data: AgendaData; presetClient: ClientOpt | null; onClose: () => void; onCreated: (msg: string) => void }) {
+function Form({ pick, data, presetClient, onClose, onCreated, onBlock }: { pick: SlotPick | null; data: AgendaData; presetClient: ClientOpt | null; onClose: () => void; onCreated: (msg: string) => void; onBlock: (start: BlockStart) => void }) {
   const [client, setClient] = useState<ClientOpt | null>(presetClient);
   const [newClient, setNewClient] = useState<{ name: string; phone: string } | null>(null);
   const [serviceId, setServiceId] = useState<string>("");
@@ -109,6 +111,16 @@ function Form({ pick, data, presetClient, onClose, onCreated }: { pick: SlotPick
 
   return (
     <div className="space-y-6 pb-2">
+      {pick && (
+        <button
+          type="button"
+          onClick={() => onBlock({ date, startMin: startMin ?? undefined, providerId: providerId || undefined })}
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-300 text-sm font-semibold text-zinc-700 transition hover:bg-zinc-50"
+        >
+          <Lock size={15} /> Só bloquear {startMin !== null ? `às ${minutesToHHMM(startMin)}` : "este horário"}
+        </button>
+      )}
+
       <Step n={1} title="Cliente" done={Boolean(client || newClient?.name)}>
         <ClientPicker client={client} newClient={newClient} onPick={(c) => { setClient(c); setNewClient(null); }} onNew={(n) => { setNewClient(n); setClient(null); }} />
       </Step>

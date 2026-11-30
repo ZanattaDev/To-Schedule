@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { apiRoute, ApiError, json, readBody, requireApiMembership } from "@/lib/api";
-import { agendaScope, assertCanTouchProvider, assertSlotAvailable, FREEING, getProvider } from "@/lib/agenda";
+import { agendaScope, assertCanTouchProvider, assertNotBlocked, assertSlotAvailable, blocksOver, FREEING, getProvider } from "@/lib/agenda";
 import { db } from "@/lib/db";
 import { onlyDigits } from "@/lib/documents";
 import { isDateStr, zonedToUtc } from "@/lib/time";
@@ -80,6 +80,7 @@ export const POST = apiRoute(async (req) => {
       where: { providerId: body.providerId, id: { not: created.id }, status: { notIn: FREEING }, startAt: { lt: endAt }, endAt: { gt: startAt } },
     });
     if (clash > 0) throw new ApiError(409, "Alguém acabou de marcar esse horário. Escolha outro.", { conflict: true });
+    assertNotBlocked(await tx.timeBlock.count({ where: blocksOver(body.providerId, startAt, endAt) }));
     return created;
   });
 

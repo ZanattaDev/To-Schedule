@@ -2,6 +2,7 @@ import { requireMembership } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { hasPermission } from "@/lib/permissions";
 import { roleLabel } from "@/lib/permissions";
+import { isPro } from "@/lib/plan";
 import { toLocal } from "@/lib/time";
 import { HoursClient } from "./hours-client";
 
@@ -18,9 +19,14 @@ export default async function HoursPage() {
     orderBy: { createdAt: "asc" },
   });
   const tz = company.timezone;
+  const now = toLocal(new Date(), tz);
   return (
     <HoursClient
       meId={membership.id}
+      today={now.date}
+      nowMin={now.minutes}
+      companyName={company.displayName}
+      bookingPath={company.bookingEnabled && company.slug && isPro(company) ? `/agendar/${company.slug}` : null}
       members={members.map((m) => ({
         id: m.id,
         name: m.user.name,

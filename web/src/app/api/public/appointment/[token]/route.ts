@@ -14,6 +14,7 @@ async function load(token: string) {
       provider: { select: { user: { select: { name: true } } } },
       client: { select: { name: true } },
       review: { select: { rating: true, comment: true } },
+      payments: { where: { voidedAt: null }, select: { id: true } },
     },
   });
   if (!appt) throw new ApiError(404, "Agendamento não encontrado");
@@ -21,7 +22,7 @@ async function load(token: string) {
 }
 
 const canCancel = (a: Awaited<ReturnType<typeof load>>) =>
-  (a.status === "SCHEDULED" || a.status === "CONFIRMED") && a.startAt.getTime() - Date.now() >= a.company.bookingCancelHours * 3_600_000;
+  (a.status === "SCHEDULED" || a.status === "CONFIRMED") && a.payments.length === 0 && a.startAt.getTime() - Date.now() >= a.company.bookingCancelHours * 3_600_000;
 
 /** "Meu agendamento": o cliente vê o horário pelo link que recebeu. */
 export const GET = apiRoute(async (_req, { params }) => {
@@ -63,6 +64,7 @@ export const POST = apiRoute(async (req, { params }) => {
     await db.review.create({ data: { companyId: a.companyId, appointmentId: a.id, rating: body.rating, comment: body.comment || null, author } });
     return json({ ok: true });
   }
+  if (a.payments.length) throw new ApiError(422, "Esse horário já tem pagamento. Fale com o estabelecimento para cancelar.");
   if (!canCancel(a)) throw new ApiError(422, `Cancelamento online só até ${a.company.bookingCancelHours}h antes. Fale com o estabelecimento.`);
   await db.appointment.update({ where: { id: a.id }, data: { status: "CANCELED", notes: [a.notes, "Cancelado pelo cliente (online)"].filter(Boolean).join(" · ") } });
   return json({ ok: true });

@@ -9,6 +9,7 @@ import { formatDateLong, formatMoney, minutesToHHMM } from "@/lib/time";
 import { Btn, Drawer, PInput } from "@/components/panel/kit";
 import { ChargePanel } from "@/components/panel/charge-panel";
 import { methodLabel } from "@/lib/finance-shared";
+import { CANCEL_REASONS, cancelMessage, whatsappLink } from "@/lib/agenda-shared";
 import { TsAlert } from "@/components/auth/fields";
 import { STATUS_META, initials, type AgendaData, type Appointment, type Status } from "./types";
 
@@ -25,11 +26,6 @@ export function AppointmentDetails({ appt, data, onClose, onChanged }: {
   );
 }
 
-function whatsappLink(phone: string, text: string) {
-  const digits = phone.replace(/\D/g, "");
-  return `https://wa.me/${digits.length <= 11 ? `55${digits}` : digits}?text=${encodeURIComponent(text)}`;
-}
-
 function Body({ appt, data, onChanged }: { appt: Appointment; data: AgendaData; onChanged: (msg: string) => void }) {
   const provider = data.providers.find((p) => p.id === appt.providerId);
   const [busy, setBusy] = useState<string | null>(null);
@@ -37,6 +33,8 @@ function Body({ appt, data, onChanged }: { appt: Appointment; data: AgendaData; 
   const [notes, setNotes] = useState(appt.notes ?? "");
   const [moving, setMoving] = useState(false);
   const [charging, setCharging] = useState(false);
+  const [canceling, setCanceling] = useState(false);
+  const [reason, setReason] = useState("");
   const total = appt.priceCents - appt.discountCents;
   const due = total - appt.paidCents;
   const canCharge = data.me.canCharge && appt.status !== "CANCELED" && appt.status !== "NO_SHOW" && due > 0;
@@ -59,11 +57,41 @@ function Body({ appt, data, onChanged }: { appt: Appointment; data: AgendaData; 
   const first = appt.client.name.split(" ")[0];
   const reminder = `Olá, ${first}! Passando para lembrar do seu horário de ${appt.service.name} ${appt.date === data.today ? "hoje" : `em ${formatDateLong(appt.date)}`} às ${minutesToHHMM(appt.startMin)} com ${provider?.name.split(" ")[0]}. Podemos confirmar?`;
 
+  const open = appt.status === "SCHEDULED" || appt.status === "CONFIRMED";
+  const cancelText = () =>
+    cancelMessage({
+      client: appt.client.name,
+      service: appt.service.name,
+      date: appt.date,
+      startMin: appt.startMin,
+      company: data.companyName,
+      bookingUrl: data.bookingPath ? `${window.location.origin}${data.bookingPath}` : null,
+    });
+
+  async function cancel(notify: boolean) {
+    setError("");
+    setBusy(notify ? "cancel-notify" : "cancel");
+    // abre a aba antes de esperar o servidor (senão o navegador bloqueia)
+    const w = notify ? window.open("", "_blank") : null;
+    try {
+      await api(`/api/agenda/appointments/${appt.id}`, { status: "CANCELED", cancelReason: reason || undefined }, "PATCH");
+      if (w) {
+        w.opener = null;
+        w.location.href = whatsappLink(appt.client.phone!, cancelText());
+      }
+      onChanged(`${first}: horário cancelado`);
+    } catch (err) {
+      w?.close();
+      setError((err as ApiClientError).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const actions: { status: Status; label: string; icon: typeof CircleCheck; show: boolean; tone: string }[] = [
     { status: "CONFIRMED", label: "Confirmar", icon: CircleCheck, show: appt.status === "SCHEDULED", tone: "text-sky-700 bg-sky-50 hover:bg-sky-100" },
     { status: "DONE", label: "Concluir", icon: CheckCircle2, show: !data.me.canCharge && (appt.status === "SCHEDULED" || appt.status === "CONFIRMED"), tone: "text-emerald-700 bg-emerald-50 hover:bg-emerald-100" },
     { status: "NO_SHOW", label: "Faltou", icon: CircleAlert, show: (appt.status === "SCHEDULED" || appt.status === "CONFIRMED") && isPast, tone: "text-amber-700 bg-amber-50 hover:bg-amber-100" },
-    { status: "CANCELED", label: "Cancelar", icon: Ban, show: appt.status === "SCHEDULED" || appt.status === "CONFIRMED", tone: "text-red-600 bg-red-50 hover:bg-red-100" },
     { status: "SCHEDULED", label: "Reabrir", icon: RotateCcw, show: appt.status !== "SCHEDULED" && appt.status !== "CONFIRMED", tone: "text-zinc-700 bg-zinc-100 hover:bg-zinc-200" },
   ];
 
@@ -143,10 +171,20 @@ function Body({ appt, data, onChanged }: { appt: Appointment; data: AgendaData; 
         </button>
       )}
 
-      {appt.client.phone && appt.status !== "DONE" && (
+      {appt.client.phone && open && (
         <a href={whatsappLink(appt.client.phone, reminder)} target="_blank" rel="noopener noreferrer" className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#25d366] text-sm font-semibold text-white shadow-[0_10px_22px_-12px_#25d366] transition hover:-translate-y-px">
           <MessageCircle size={17} /> Lembrar pelo WhatsApp
         </a>
+      )}
+
+      {appt.client.phone && appt.status === "CANCELED" && (
+        <button
+          type="button"
+          onClick={() => window.open(whatsappLink(appt.client.phone!, cancelText()), "_blank", "noopener,noreferrer")}
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#25d366] text-sm font-semibold text-white"
+        >
+          <MessageCircle size={17} /> Avisar cancelamento no WhatsApp
+        </button>
       )}
 
       <div>
@@ -165,6 +203,36 @@ function Body({ appt, data, onChanged }: { appt: Appointment; data: AgendaData; 
           ))}
         </div>
       </div>
+
+      {open &&
+        (appt.paidCents > 0 ? (
+          <p className="rounded-xl bg-zinc-50 p-3 text-sm text-zinc-500">Para cancelar, estorne antes o pagamento no Financeiro.</p>
+        ) : !canceling ? (
+          <button type="button" onClick={() => setCanceling(true)} disabled={busy !== null} className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-red-50 text-sm font-semibold text-red-600 transition hover:bg-red-100">
+            <Ban size={16} /> Cancelar horário
+          </button>
+        ) : (
+          <div className="space-y-3 rounded-2xl border border-red-200 bg-red-50/60 p-4">
+            <p className="text-sm font-bold text-red-700">Cancelar o horário de {first}?</p>
+            <div className="flex flex-wrap gap-2">
+              {CANCEL_REASONS.map((r) => (
+                <button key={r} type="button" aria-pressed={reason === r} onClick={() => setReason(reason === r ? "" : r)} className={`h-8 rounded-full border px-3 text-xs font-semibold transition ${reason === r ? "border-red-600 bg-red-600 text-white" : "border-zinc-200 bg-white text-zinc-700"}`}>
+                  {r}
+                </button>
+              ))}
+            </div>
+            <PInput value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Motivo (opcional)" maxLength={120} />
+            {appt.client.phone && (
+              <Btn onClick={() => cancel(true)} loading={busy === "cancel-notify"} disabled={busy !== null} className="w-full">
+                <MessageCircle size={16} /> Cancelar e avisar no WhatsApp
+              </Btn>
+            )}
+            <div className="flex gap-2">
+              <Btn variant="danger" onClick={() => cancel(false)} loading={busy === "cancel"} disabled={busy !== null} className="flex-1">Só cancelar</Btn>
+              <Btn variant="ghost" onClick={() => setCanceling(false)} disabled={busy !== null}>Voltar</Btn>
+            </div>
+          </div>
+        ))}
 
       <div>
         <button onClick={() => setMoving((v) => !v)} className="flex w-full items-center justify-between rounded-xl border border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-900 hover:bg-zinc-50">
